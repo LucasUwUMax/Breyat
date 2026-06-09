@@ -1,0 +1,589 @@
+-- Script para o jogo 'The Button' no Roblox
+-- Funcionalidades: Cooldown zero para botões e hits, ESP para itens 'drogados' (amarelo), ESP para jogadores derrubados (vermelho), invencibilidade (sem dano de queda, players ou NPCs).
+
+local Fluent = loadstring(game:HttpGet("https://raw.githubusercontent.com/discoart/FluentPlus/refs/heads/main/Beta.lua"))()
+
+local Window = Fluent:CreateWindow({
+    Title = "The Button - Modificado",
+    SubTitle = "por Manus AI",
+    Search = true, 
+    Icon = "home", 
+    TabWidth = 160,
+    Size = UDim2.fromOffset(580, 460),
+    Acrylic = true, 
+    Theme = "Dark",
+    MinimizeKey = Enum.KeyCode.V
+})
+
+local Tabs = {
+    Main = Window:AddTab({ Title = "Principal", Icon = "command" }),
+    Esp = Window:AddTab({ Title = "ESP", Icon = "annoyed" }),
+    Misc = Window:AddTab({ Title = "Diversos", Icon = "stretch-horizontal" })
+}
+
+local Minimizer = Fluent:CreateMinimizer({
+    Icon = "minimize-2",
+    Size = UDim2.fromOffset(44, 44),
+    Position = UDim2.new(0, 320, 0, 24),
+    Acrylic = true,
+    Corner = 10,
+    Transparency = 1,
+    Draggable = true,
+    Visible = true 
+})
+
+local Options = Fluent.Options
+
+local players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local replicatedStorage = game:GetService("ReplicatedStorage")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+
+local plr = players.LocalPlayer
+local char = plr.Character or plr.CharacterAdded:Wait()
+local hum = char and char:FindFirstChildWhichIsA("Humanoid")
+
+-- Variáveis de conexão para limpeza
+local invincibilityConnection
+local playerESPUpdateConnection
+local infJumpConnection
+local noclipConnection
+local speedBoostConnection
+local itemAuraConnection
+
+-- Função para reconectar o personagem se ele for redefinido
+players.LocalPlayer.CharacterAdded:Connect(function(newChar)
+    char = newChar
+    hum = char:FindFirstChildWhichIsA("Humanoid")
+    -- Reaplica a invencibilidade se estiver ativa
+    if Options.Invincibility.Value then
+        hum.MaxHealth = math.huge
+        hum.Health = math.huge
+        hum.BreakJointsOnDeath = false
+        local falldamage = char:FindFirstChild("FallDamage")
+        if falldamage then 
+            falldamage.Enabled = false
+        end
+    end
+    -- Reaplica noclip se estiver ativo
+    if Options.Noclip.Value then
+        if noclipConnection then noclipConnection:Disconnect() end
+        noclipConnection = RunService.Stepped:Connect(function()
+            if plr.Character ~= nil then
+                for _, child in pairs(plr.Character:GetDescendants()) do
+                    if child:IsA("BasePart") and child.CanCollide == true then
+                        child.CanCollide = false
+                    end
+                end
+            end
+        end)
+    end
+end)
+
+-- // Item ESP (Itens 'Drogados' - Amarelo)
+local function clearESP()
+    for _, item in pairs(workspace:GetDescendants()) do
+        if item.Name == "ESP_Folder" then
+            item:Destroy()
+        end
+    end
+end
+
+local function createESP(obj)
+    local toolType = obj:GetAttribute("ToolType")
+
+    if toolType and obj then
+        local folder = obj:FindFirstChild("ESP_Folder")
+        if not folder then
+            folder = Instance.new("Folder")
+            folder.Name = "ESP_Folder"
+            folder.Parent = obj
+
+            local bgui = Instance.new("BillboardGui")
+            bgui.Name = "NameESP"
+            bgui.Size = UDim2.new(0, 200, 0, 50)
+            bgui.StudsOffset = Vector3.new(0, 3, 0)
+            bgui.Enabled = true
+            bgui.AlwaysOnTop = true
+            bgui.Parent = folder
+            bgui.Adornee = obj
+            
+            local text = Instance.new("TextLabel")
+            text.Size = UDim2.new(1, 0, 1, 0)
+            text.BackgroundTransparency = 1
+            text.TextColor3 = Color3.fromRGB(255, 255, 0) -- Amarelo para itens 'drogados'
+            text.TextStrokeTransparency = 0
+            text.Text = obj.Name .. " : " .. tostring(toolType)
+            text.Parent = bgui
+            
+            local highlight = Instance.new("Highlight")
+            highlight.Name = "ToolHighlight"
+            highlight.FillColor = Color3.fromRGB(255, 255, 0) -- Amarelo para itens 'drogados'
+            highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+            highlight.OutlineTransparency = 1
+            highlight.Parent = folder
+            highlight.Adornee = obj
+            highlight.FillTransparency = 0.7
+        end
+    end
+end
+
+-- // Players ESP (Jogadores Derrubados - Vermelho)
+local function createPlayerESP(player)
+    local folder = player.Character and player.Character:FindFirstChild("PlayerESP_Folder")
+    if not folder then
+        folder = Instance.new("Folder")
+        folder.Name = "PlayerESP_Folder"
+        folder.Parent = player.Character
+
+        local bgui = Instance.new("BillboardGui")
+        bgui.Name = "NameESP"
+        bgui.Size = UDim2.new(0, 200, 0, 50)
+        bgui.StudsOffset = Vector3.new(0, 3, 0)
+        bgui.Enabled = true
+        bgui.AlwaysOnTop = true
+        bgui.Parent = folder
+        bgui.Adornee = player.Character
+        
+        local text = Instance.new("TextLabel")
+        text.Size = UDim2.new(1, 0, 1, 0)
+        text.BackgroundTransparency = 1
+        text.TextColor3 = Color3.fromRGB(0, 255, 0) -- Padrão verde
+        text.TextStrokeTransparency = 0
+        text.Text = player.Name .. " : " .. tostring(math.floor(player.Character:FindFirstChildWhichIsA("Humanoid").Health))
+        text.Parent = bgui
+        
+        local highlight = Instance.new("Highlight")
+        highlight.Name = "PlayerHighlight"
+        highlight.FillColor = Color3.fromRGB(0, 255, 0) -- Padrão verde
+        highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+        highlight.FillTransparency = 0.7
+        highlight.OutlineTransparency = 1
+        highlight.Parent = folder
+        highlight.Adornee = player.Character
+    end
+end
+
+local function clearPlayerESP()
+    for _, esp in pairs(workspace:GetDescendants()) do
+        if esp.Name == "PlayerESP_Folder" then
+            esp:Destroy()
+        end
+    end
+end
+
+local function updatePlayerESP(player, humanoid)
+    local folder = player.Character and player.Character:FindFirstChild("PlayerESP_Folder")
+    if folder then
+        local bgui = folder:FindFirstChild("NameESP")
+        if bgui then
+            local text = bgui:FindFirstChild("TextLabel")
+            local highlight = folder:FindFirstChild("PlayerHighlight")
+            if text and highlight then
+                text.Text = player.Name .. " : " .. tostring(math.floor(humanoid.Health))
+                -- Detectar jogador derrubado (saúde baixa ou atributo específico)
+                -- Assumindo que um jogador 'derrubado' tem saúde <= 0 ou um atributo 'Downed' = true
+                local isDowned = humanoid.Health <= 0 or (player:GetAttribute("Downed") == true) or (humanoid.Health < humanoid.MaxHealth / 2 and humanoid.Health > 0)
+
+                if isDowned then
+                    text.TextColor3 = Color3.fromRGB(255, 0, 0) -- Vermelho para derrubados
+                    highlight.FillColor = Color3.fromRGB(255, 0, 0)
+                else
+                    text.TextColor3 = Color3.fromRGB(0, 255, 0) -- Verde para normal
+                    highlight.FillColor = Color3.fromRGB(0, 255, 0)
+                end
+            end
+        end
+    end
+end
+
+-- // Get Items (Coleta de itens)
+local lastPos
+local function getItems()
+    lastPos = char:FindFirstChildWhichIsA("Humanoid").RootPart.CFrame
+    for _, item in pairs(game:GetService("Workspace"):GetChildren()) do
+        if item:GetAttribute("ToolType") then
+            for _, trigger in pairs(item:GetDescendants()) do
+                if trigger:IsA("ProximityPrompt") then
+                    -- Garante que o ProximityPrompt tenha HoldDuration 0 para coleta instantânea
+                    trigger.HoldDuration = 0
+                    char:FindFirstChildWhichIsA("Humanoid").RootPart.CFrame = trigger.Parent.CFrame + Vector3.new(0, 3, 0)
+                    task.wait(.05) -- Reduzido para ser mais rápido
+                    fireproximityprompt(trigger, trigger.MaxActivationDistance)
+                    task.wait(.05) -- Reduzido para ser mais rápido
+                end
+            end
+        end
+    end
+    char:FindFirstChildWhichIsA("Humanoid").RootPart.CFrame = lastPos
+end
+
+do
+    local labels = {"Mais scripts:", "Feito por:", "Junte-se ao Telegram para mais!", "Estou aqui:"}
+    Tabs.Main:AddParagraph({
+        Icon = "send",
+        Title = labels[math.random(1, #labels)],
+        Content = "Telegram: " .. game:HttpGet("https://raw.githubusercontent.com/Bac0nHck/Something/refs/heads/main/telegram")
+    })
+
+    -- // Toggles Principais
+    local SpeedBoost = Tabs.Main:AddToggle("SpeedBoost", {Title = "Aumento de Velocidade", Default = false })
+    local Noclip = Tabs.Main:AddToggle("Noclip", {Title = "Noclip", Default = false })
+    local RmvFallDamage = Tabs.Main:AddToggle("RmvFallDamage", {Title = "Remover Dano de Queda", Default = false })
+    local ItemAura = Tabs.Main:AddToggle("ItemAura", {Title = "Aura de Item (Auto-Coleta)", Default = false })
+    local Invincibility = Tabs.Main:AddToggle("Invincibility", {Title = "Invencibilidade (Sem Dano)", Default = false })
+
+    Tabs.Main:AddButton({
+        Title = "Coletar Todos os Itens (Instantâneo)",
+        Description = "Coleta todos os itens visíveis uma vez",
+        Callback = function()
+            getItems()
+        end
+    })
+
+    -- // Toggles Diversos
+    local RmvHitCooldown = Tabs.Misc:AddToggle("RmvHitCooldown", {Title = "Remover Cooldown de Ataque", Default = false })
+    local InfJump = Tabs.Misc:AddToggle("InfJump", {Title = "Pulo Infinito", Default = false })
+    local RmvButtonCooldown = Tabs.Misc:AddToggle("RmvButtonCooldown", {Title = "Remover Cooldown de Botões/Interações", Default = false })
+
+    infJumpDebounce = false
+    InfJump:OnChanged(function()
+        if (Options.InfJump.Value) then
+            if infJumpConnection then infJumpConnection:Disconnect() end
+            infJumpDebounce = false
+            infJumpConnection = game:GetService("UserInputService").JumpRequest:Connect(function()
+                if not infJumpDebounce then
+                    infJumpDebounce = true
+                    plr.Character:FindFirstChildWhichIsA("Humanoid"):ChangeState(Enum.HumanoidStateType.Jumping)
+                    task.wait() -- Usar task.wait() em vez de wait()
+                    infJumpDebounce = false
+                end
+            end)
+        else
+            if infJumpConnection then infJumpConnection:Disconnect() end
+	        infJumpDebounce = false
+        end
+    end)
+
+    -- // ESP Toggles
+    local ItemESP = Tabs.Esp:AddToggle("ItemESP", {Title = "ESP de Itens", Default = false })
+    local PlayerESP = Tabs.Esp:AddToggle("PlayerESP", {Title = "ESP de Jogadores", Default = false }) 
+
+    Tabs.Main:AddButton({
+        Title = "FullBright",
+        Description = "",
+        Callback = function()
+            game:GetService("Lighting").Brightness = 2
+            game:GetService("Lighting").ClockTime = 14
+            game:GetService("Lighting").FogEnd = 100000
+            game:GetService("Lighting").GlobalShadows = false
+            game:GetService("Lighting").OutdoorAmbient = Color3.fromRGB(128, 128, 128)
+        end
+    })
+
+    -- // Lógica Principal
+    getgenv().zone = false
+    Tabs.Main:AddButton({
+        Title = "Zona Segura",
+        Description = "Teleporta para uma área segura e retorna",
+        Callback = function()
+            local char = game.Players.LocalPlayer.Character
+            local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            
+            if not rootPart then return end
+
+            local safeZone = workspace:FindFirstChild("SafeZone")
+            if not safeZone then
+                safeZone = Instance.new("Part")
+                safeZone.Name = "SafeZone"
+                safeZone.Size = Vector3.new(50, 1, 50)
+                safeZone.Transparency = 0.5
+                safeZone.Color = Color3.fromRGB(0, 255, 0)
+                safeZone.Anchored = true
+                safeZone.CanCollide = true 
+                safeZone.Position = Vector3.new(0, 500, 0)
+                safeZone.Parent = workspace
+            end
+
+            if not getgenv().zone then
+                lastPos = rootPart.CFrame
+                rootPart.CFrame = safeZone.CFrame + Vector3.new(0, 5, 0)
+                getgenv().zone = true
+            else
+                if lastPos then
+                    rootPart.CFrame = lastPos
+                end
+                getgenv().zone = false
+            end
+        end
+    })
+
+    Tabs.Main:AddButton({
+        Title = "Minas Terrestres Visíveis",
+        Description = "",
+        Callback = function()
+            local mineField = game:GetService("Workspace"):FindFirstChild("Minefield")
+            if mineField then
+                for _, part in pairs(mineField:GetChildren()) do
+                    if part.Name == "Landmine" then
+                        part.Transparency = 0
+                    end
+                end
+            end
+        end
+    })
+
+    PlayerESP:OnChanged(function()
+        if (Options.PlayerESP.Value) then
+            for _, player in pairs(players:GetPlayers()) do
+                if player ~= plr and player.Character and player.Character:FindFirstChildWhichIsA("Humanoid") then
+                    createPlayerESP(player)
+                end
+            end
+            if not playerESPUpdateConnection then
+                playerESPUpdateConnection = RunService.Heartbeat:Connect(function()
+                    for _, player in pairs(players:GetPlayers()) do
+                        if player ~= plr and player.Character then
+                            local humanoid = player.Character:FindFirstChildWhichIsA("Humanoid")
+                            if humanoid then
+                                updatePlayerESP(player, humanoid)
+                            end
+                        end
+                    end
+                end)
+            end
+        else
+            clearPlayerESP()
+            if playerESPUpdateConnection then
+                playerESPUpdateConnection:Disconnect()
+                playerESPUpdateConnection = nil
+            end
+        end
+    end)
+
+    RmvHitCooldown:OnChanged(function()
+        if Options.RmvHitCooldown.Value then
+            -- Tenta remover o cooldown de ataque diretamente no atributo do Humanoid
+            hum:SetAttribute("HitCooldown", false)
+            -- Isso é o máximo que pode ser feito client-side sem conhecimento específico do jogo.
+        end
+    end)
+
+    RmvButtonCooldown:OnChanged(function()
+        if Options.RmvButtonCooldown.Value then
+            -- Define HoldDuration para 0 para todos os ProximityPrompts existentes e futuros
+            local function setInstantPrompt(prompt)
+                if prompt:IsA("ProximityPrompt") then
+                    prompt.HoldDuration = 0
+                end
+            end
+            for _, prompt in pairs(workspace:GetDescendants()) do
+                setInstantPrompt(prompt)
+            end
+            ProximityPromptService.PromptAdded:Connect(setInstantPrompt) -- Para novos prompts
+            
+            -- Para ClickDetectors, se houver cooldowns implementados por scripts, seria necessário desativá-los.
+            -- Uma abordagem mais avançada seria hookar o evento MouseClick e dispará-lo repetidamente.
+        end
+    end)
+
+    Invincibility:OnChanged(function()
+        if Options.Invincibility.Value then
+            -- Torna o jogador invencível
+            hum.MaxHealth = math.huge
+            hum.Health = math.huge
+            hum.BreakJointsOnDeath = false -- Impede que o personagem se desfaça ao 'morrer'
+
+            -- Desativa o dano de queda (já existe no script original, mas garantimos que esteja ativo)
+            local falldamage = char:FindFirstChild("FallDamage")
+            if falldamage then 
+                falldamage.Enabled = false
+            end
+
+            -- Conecta a um evento para curar o jogador constantemente e anular dano de choque/reflexo
+            if not invincibilityConnection then
+                invincibilityConnection = RunService.Heartbeat:Connect(function()
+                    if Options.Invincibility.Value and hum.Health < hum.MaxHealth then
+                        hum.Health = hum.MaxHealth -- Cura instantaneamente qualquer dano
+                    end
+                end)
+            end
+        else
+            -- Restaura a saúde normal e o dano de queda
+            hum.MaxHealth = 100 -- Valor padrão, ajuste se necessário
+            hum.Health = 100
+            hum.BreakJointsOnDeath = true
+            local falldamage = char:FindFirstChild("FallDamage")
+            if falldamage then 
+                falldamage.Enabled = true
+            end
+            if invincibilityConnection then
+                invincibilityConnection:Disconnect()
+                invincibilityConnection = nil
+            end
+        end
+    end)
+
+    Tabs.Misc:AddButton({
+        Title = "Inf Stamina",
+        Description = "",
+        Callback = function()
+            hum:SetAttribute("MaxStamina", math.huge)
+            hum:SetAttribute("Stamina", math.huge)
+        end
+    })
+
+    Tabs.Misc:AddButton({
+        Title = "Inf Inventory Size",
+        Description = "",
+        Callback = function()
+            hum:SetAttribute("InventorySize", math.huge)
+        end
+    })
+
+    Noclip:OnChanged(function()
+        if (Options.Noclip.Value) then
+            if noclipConnection then noclipConnection:Disconnect() end
+            noclipConnection = RunService.Stepped:Connect(function()
+                if plr.Character ~= nil then
+                    for _, child in pairs(plr.Character:GetDescendants()) do
+                        if child:IsA("BasePart") and child.CanCollide == true then
+                            child.CanCollide = false
+                        end
+                    end
+                end
+            end)
+        else
+            if noclipConnection then
+                noclipConnection:Disconnect()
+                noclipConnection = nil
+            end
+        end
+    end)
+
+    ItemAura:OnChanged(function()
+        if (Options.ItemAura.Value) then
+            if itemAuraConnection then itemAuraConnection:Disconnect() end
+            itemAuraConnection = RunService.Heartbeat:Connect(function()
+                for _, item in pairs(game:GetService("Workspace"):GetChildren()) do
+                    if item:GetAttribute("ToolType") then
+                        for _, trigger in pairs(item:GetDescendants()) do
+                            if trigger:IsA("ProximityPrompt") then
+                                trigger.HoldDuration = 0 -- Garante instantaneidade para aura também
+                                fireproximityprompt(trigger, trigger.MaxActivationDistance)
+                            end
+                        end
+                    end
+                end
+            end)
+        else
+            if itemAuraConnection then
+                itemAuraConnection:Disconnect()
+                itemAuraConnection = nil
+            end
+        end
+    end)
+
+    SpeedBoost:OnChanged(function()
+        if (Options.SpeedBoost.Value) then
+            if speedBoostConnection then speedBoostConnection:Disconnect() end
+            speedBoostConnection = RunService.Heartbeat:Connect(function(delta)
+                local char = plr.Character or plr.CharacterAdded:Wait()
+                local hum = char and char:FindFirstChildWhichIsA("Humanoid")
+                if not (char and hum and hum.Parent) then
+                    speedBoostConnection:Disconnect()
+                    return
+                end
+
+                if hum.MoveDirection.Magnitude > 0 then
+                    char:TranslateBy(hum.MoveDirection * 2.3 * delta * 10)
+                end
+            end)
+        else
+            if speedBoostConnection then
+                speedBoostConnection:Disconnect()
+                speedBoostConnection = nil
+            end
+        end
+    end)
+
+    RmvFallDamage:OnChanged(function()
+        local falldamage = char:FindFirstChild("FallDamage")
+        if falldamage then 
+            falldamage.Enabled = not Options.RmvFallDamage.Value 
+        end
+    end)
+
+    -- // Lógica ESP
+    ItemESP:OnChanged(function()
+        if (Options.ItemESP.Value) then
+            for _, item in pairs(game:GetService("Workspace"):GetChildren()) do
+                createESP(item)
+            end
+        else
+            clearESP()
+        end
+    end)
+
+    -- Monitorar novos itens para ESP
+    game:GetService("Workspace").ChildAdded:Connect(function(obj)
+        if Options.ItemESP.Value then
+            createESP(obj)
+        end
+    end)
+
+    Window:SelectTab(1)
+end
+
+-- Lógica para detectar jogadores derrubados e aplicar ESP vermelho
+players.PlayerAdded:Connect(function(player)
+    player.CharacterAdded:Connect(function(character)
+        local humanoid = character:FindFirstChildWhichIsA("Humanoid")
+        if humanoid then
+            humanoid.HealthChanged:Connect(function(newHealth)
+                if Options.PlayerESP.Value and player ~= plr then
+                    updatePlayerESP(player, humanoid)
+                end
+            end)
+            -- Também monitorar atributos para estado 'Downed'
+            player:GetAttributeChangedSignal("Downed"):Connect(function()
+                if Options.PlayerESP.Value and player ~= plr then
+                    updatePlayerESP(player, humanoid)
+                end
+            end)
+        end
+    end)
+end)
+
+-- Inicializar ESP para jogadores existentes
+for _, player in pairs(players:GetPlayers()) do
+    if player ~= plr and player.Character then
+        local humanoid = player.Character:FindFirstChildWhichIsA("Humanoid")
+        if humanoid then
+            createPlayerESP(player)
+            updatePlayerESP(player, humanoid)
+        end
+    end
+end
+
+-- Ativar o ESP de itens e jogadores ao iniciar, se os toggles estiverem ativos
+if Options.ItemESP.Value then
+    for _, item in pairs(game:GetService("Workspace"):GetChildren()) do
+        createESP(item)
+    end
+end
+
+if Options.PlayerESP.Value then
+    for _, player in pairs(players:GetPlayers()) do
+        if player ~= plr and player.Character then
+            local humanoid = player.Character:FindFirstChildWhichIsA("Humanoid")
+            if humanoid then
+                createPlayerESP(player)
+                updatePlayerESP(player, humanoid)
+            end
+        end
+    end
+end
+
+-- Finalização do script
+print("Script 'The Button - Modificado' carregado com sucesso!")
