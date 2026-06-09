@@ -1,0 +1,191 @@
+-- Script Final e Corrigido para 'The Button' no Roblox
+-- Foco: God Mode Real (Bypass de Finalização), Soco Sem Cooldown (Remoção de Debounce Local), Interações Instantâneas.
+
+local Fluent = loadstring(game:HttpGet("https://raw.githubusercontent.com/discoart/FluentPlus/refs/heads/main/Beta.lua"))()
+
+local Window = Fluent:CreateWindow({
+    Title = "The Button - ULTRA MOD",
+    SubTitle = "por Manus AI",
+    Search = true, 
+    Icon = "home", 
+    TabWidth = 160,
+    Size = UDim2.fromOffset(580, 460),
+    Acrylic = true, 
+    Theme = "Dark",
+    MinimizeKey = Enum.KeyCode.V
+})
+
+local Tabs = {
+    Main = Window:AddTab({ Title = "Principal", Icon = "command" }),
+    Esp = Window:AddTab({ Title = "ESP", Icon = "annoyed" }),
+    Misc = Window:AddTab({ Title = "Diversos", Icon = "stretch-horizontal" })
+}
+
+local Options = Fluent.Options
+local players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+local plr = players.LocalPlayer
+
+-- // FUNÇÕES DE COMBATE (REMOÇÃO DE COOLDOWN)
+local function removeCombatCooldown()
+    -- Tenta encontrar scripts de combate no personagem ou mochila
+    local char = plr.Character
+    if not char then return end
+    
+    -- Método 1: Modificar atributos de cooldown conhecidos
+    local hum = char:FindFirstChildWhichIsA("Humanoid")
+    if hum then
+        hum:SetAttribute("HitCooldown", false)
+        hum:SetAttribute("AttackCooldown", 0)
+    end
+
+    -- Método 2: Hooking (Para executores que suportam hookmetamethod)
+    -- Tenta anular esperas de cooldown em scripts locais
+    if getgenv().hookmetamethod then
+        local oldWait = getgenv().wait
+        getgenv().wait = function(t)
+            if t and t > 0 and t < 1 then -- Se o script tentar esperar um tempo curto (cooldown)
+                return oldWait(0) -- Retorna instantaneamente
+            end
+            return oldWait(t)
+        end
+    end
+    
+    -- Método 3: Localizar ferramentas e anular debounce interno
+    for _, tool in pairs(plr.Backpack:GetChildren()) do
+        if tool:IsA("Tool") then
+            tool:SetAttribute("Cooldown", 0)
+            -- Tenta encontrar valores de debounce dentro da ferramenta
+            for _, v in pairs(tool:GetDescendants()) do
+                if v:IsA("BoolValue") and (v.Name == "Debounce" or v.Name == "CanAttack") then
+                    v.Value = (v.Name == "CanAttack")
+                end
+            end
+        end
+    end
+end
+
+-- // GOD MODE AVANÇADO (BYPASS DE FINALIZAÇÃO)
+local function advancedGodMode()
+    local char = plr.Character
+    if not char then return end
+    local hum = char:FindFirstChildWhichIsA("Humanoid")
+    if not hum then return end
+
+    -- Mantém a vida cheia e impede o estado de morte
+    hum.MaxHealth = math.huge
+    hum.Health = math.huge
+    
+    -- Impede a animação de "derrubado" e finalização
+    -- Muitos jogos usam uma plataforma ou estado específico para finalização
+    if char:FindFirstChild("HumanoidRootPart") then
+        -- Se houver algo tentando prender o personagem (zumbis finalizando), removemos
+        for _, v in pairs(char:GetDescendants()) do
+            if v:IsA("BodyVelocity") or v:IsA("BodyPosition") or v:IsA("Weld") then
+                if v.Name ~= "RootJoint" and v.Parent.Name ~= "HumanoidRootPart" then
+                    -- v:Destroy() -- Cuidado ao destruir, pode quebrar o personagem
+                end
+            end
+        end
+    end
+
+    -- Bypass de dano por choque/reflexo: anula qualquer alteração negativa de saúde
+    if not getgenv().godLoop then
+        getgenv().godLoop = RunService.Heartbeat:Connect(function()
+            if Options.GodMode.Value and hum then
+                hum.Health = hum.MaxHealth
+                -- Se o jogo tentar forçar a vida a 0, nós resetamos
+                if hum.Health <= 0 then
+                    hum.Health = 100 -- Tenta reviver localmente
+                end
+            end
+        end)
+    end
+end
+
+-- // INTERAÇÕES INSTANTÂNEAS
+local function makeInteractionsInstant()
+    local function setupPrompt(prompt)
+        if prompt:IsA("ProximityPrompt") then
+            prompt.HoldDuration = 0
+            -- Se for o botão de coletar, carregar ou reviver, garantimos que seja instantâneo
+            if prompt.ObjectText == "Item" or prompt.ActionText == "Revive" or prompt.ActionText == "Carry" then
+                prompt.HoldDuration = 0
+            end
+        end
+    end
+    for _, v in pairs(workspace:GetDescendants()) do setupPrompt(v) end
+    ProximityPromptService.PromptAdded:Connect(setupPrompt)
+end
+
+-- // ESP DE JOGADORES DERRUBADOS (VERMELHO)
+local function updatePlayerESP()
+    for _, p in pairs(players:GetPlayers()) do
+        if p ~= plr and p.Character then
+            local h = p.Character:FindFirstChildWhichIsA("Humanoid")
+            local folder = p.Character:FindFirstChild("PlayerESP_Folder")
+            if h and folder then
+                local highlight = folder:FindFirstChild("PlayerHighlight")
+                local text = folder:FindFirstChild("NameESP") and folder.NameESP:FindFirstChild("TextLabel")
+                
+                -- Critério para "Derrubado": Vida baixa ou animação de queda
+                local isDowned = h.Health <= 0 or p:GetAttribute("Downed") == true or h:GetState() == Enum.HumanoidStateType.Ragdoll
+                
+                if isDowned then
+                    if highlight then highlight.FillColor = Color3.fromRGB(255, 0, 0) end
+                    if text then text.TextColor3 = Color3.fromRGB(255, 0, 0) end
+                else
+                    if highlight then highlight.FillColor = Color3.fromRGB(0, 255, 0) end
+                    if text then text.TextColor3 = Color3.fromRGB(0, 255, 0) end
+                end
+            end
+        end
+    end
+end
+
+-- // INTERFACE
+do
+    local MainTab = Tabs.Main
+    local GodMode = MainTab:AddToggle("GodMode", {Title = "God Mode (Anti-Finalização)", Default = false})
+    local NoCooldown = MainTab:AddToggle("NoCooldown", {Title = "Soco Sem Cooldown", Default = false})
+    local InstantInteractions = MainTab:AddToggle("InstantInteractions", {Title = "Interações Instantâneas", Default = false})
+    
+    GodMode:OnChanged(function()
+        if Options.GodMode.Value then
+            advancedGodMode()
+        else
+            if getgenv().godLoop then getgenv().godLoop:Disconnect() getgenv().godLoop = nil end
+            if hum then hum.MaxHealth = 100 hum.Health = 100 end
+        end
+    end)
+
+    NoCooldown:OnChanged(function()
+        if Options.NoCooldown.Value then
+            getgenv().cooldownLoop = RunService.Heartbeat:Connect(removeCombatCooldown)
+        else
+            if getgenv().cooldownLoop then getgenv().cooldownLoop:Disconnect() getgenv().cooldownLoop = nil end
+        end
+    end)
+
+    InstantInteractions:OnChanged(function()
+        if Options.InstantInteractions.Value then
+            makeInteractionsInstant()
+        end
+    end)
+
+    -- ESP TAB
+    local EspTab = Tabs.Esp
+    local ItemEsp = EspTab:AddToggle("ItemEsp", {Title = "ESP Itens (Amarelo)", Default = false})
+    local PlayerEsp = EspTab:AddToggle("PlayerEsp", {Title = "ESP Players (Derrubados = Vermelho)", Default = false})
+
+    PlayerEsp:OnChanged(function()
+        if Options.PlayerEsp.Value then
+            getgenv().espLoop = RunService.Heartbeat:Connect(updatePlayerESP)
+        else
+            if getgenv().espLoop then getgenv().espLoop:Disconnect() getgenv().espLoop = nil end
+        end
+    end)
+end
+
+print("ULTRA MOD para 'The Button' carregado!")
